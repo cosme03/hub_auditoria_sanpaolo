@@ -105,25 +105,28 @@ def calcular_produtividade_equipe(state, target_month):
         lojas_no_escopo = [p for p in lojas_auditor if get_status_loja_planejamento(p, target_month, state) != 'SUSPENSA']
         planejadas = len(lojas_no_escopo)
         
-        concluidas_plan = sum(1 for p in lojas_auditor if get_status_loja_planejamento(p, target_month, state) == 'CONCLUIDA')
-        concluidas_map = sum(1 for m in eventos_mes if (m.get('auditor') or '').strip().lower() == nome_norm and m.get('realizada') in ('SIM', 'Sim'))
-        realizadas = max(concluidas_plan, concluidas_map)
+        # Concluídas da própria carteira (paridade 1:1 com o Planejamento)
+        concluidas_carteira = sum(1 for p in lojas_no_escopo if get_status_loja_planejamento(p, target_month, state) == 'CONCLUIDA')
+        
+        # Total de auditorias executadas pelo auditor no mês (incluindo apoio fora da carteira)
+        total_executadas = sum(1 for m in eventos_mes if (m.get('auditor') or '').strip().lower() == nome_norm and m.get('realizada') in ('SIM', 'Sim'))
         
         tentativas = sum(1 for m in eventos_mes if (m.get('auditor') or '').strip().lower() == nome_norm and m.get('realizada') in ('NÃO', 'NAO'))
         
         # Se o auditor não tem lojas planejadas nem atividade no mês, NÃO polui o dashboard
-        if planejadas == 0 and realizadas == 0 and tentativas == 0:
+        if planejadas == 0 and concluidas_carteira == 0 and total_executadas == 0 and tentativas == 0:
             continue
             
         pct = 0
         if planejadas > 0:
-            pct = min(100, round((realizadas / planejadas) * 100))
-        elif realizadas > 0:
+            pct = min(100, round((concluidas_carteira / planejadas) * 100))
+        elif total_executadas > 0:
             pct = 100
             
         res[nome] = {
             'planejadas': planejadas,
-            'realizadas': realizadas,
+            'concluidasCarteira': concluidas_carteira,
+            'totalExecutadas': total_executadas,
             'tentativas': tentativas,
             'pct': pct
         }
@@ -228,7 +231,7 @@ def run_tests():
     # Realizou 1 (Loja 3) -> 1 de 3 = 33% (e a loja em obra não o penaliza como atrasada!)
     prod_set = calcular_produtividade_equipe(state, '2026-09')
     assert prod_set['Matheus Cosme']['planejadas'] == 3, f"Esperado 3 planejadas para Matheus, deu {prod_set['Matheus Cosme']['planejadas']}"
-    assert prod_set['Matheus Cosme']['realizadas'] == 1
+    assert prod_set['Matheus Cosme']['concluidasCarteira'] == 1
     assert prod_set['Matheus Cosme']['pct'] == 33, f"Esperado 33% para Matheus, deu {prod_set['Matheus Cosme']['pct']}%"
     print("OK - Teste 7 Passou: Produtividade de Matheus calcula 33% (1 de 3) descontando a loja em obra do escopo.")
     
@@ -239,6 +242,22 @@ def run_tests():
     assert data[labels.index('Lojas Restantes')] == 4
     print("OK - Teste 8 Passou: Grafico de rosca calcula 4 lojas restantes descontando as suspensas.")
     
+    # Teste 9: Cenário de Paridade 1:1 entre Dashboard e Planejamento (Apoio fora da carteira)
+    # Suponha que Bruna tenha 2 lojas na carteira (Loja 1 e Loja 7 inativa). Loja 1 ainda pendente.
+    # E Bruna realizou uma auditoria de apoio na Loja 3 (que é do Matheus).
+    state['mapeamento'].append({'id': 'm_apoio', 'lojaNome': 'Loja 3', 'auditor': 'Bruna Costa', 'realizada': 'SIM', 'data': '2026-09-15'})
+    prod_bruna = calcular_produtividade_equipe(state, '2026-09')['Bruna Costa']
+    # Na carteira: Loja 1 ativa (pendente) -> 0 concluídas de 1 planejada (0%)
+    # Total executado com apoio: 1 visita realizada no total
+    assert prod_bruna['planejadas'] == 1
+    assert prod_bruna['concluidasCarteira'] == 0
+    assert prod_bruna['totalExecutadas'] == 1
+    # No Planejamento com filtro Bruna + Restantes: exatamente 1 loja restante
+    restantes_bruna = filtrar_planejamento(state, auditor='Bruna Costa', month_val='2026-09', filter_status='RESTANTES')
+    assert len(restantes_bruna) == 1, f"Esperado 1 restante para Bruna, deu {len(restantes_bruna)}"
+    assert (prod_bruna['planejadas'] - prod_bruna['concluidasCarteira']) == len(restantes_bruna)
+    print("OK - Teste 9 Passou: Paridade 1:1 absoluta entre Lojas Restantes no Dashboard (planejadas - concluidasCarteira) e a lista do Planejamento.")
+
     print("\nTODOS OS TESTES PASSARAM COM SUCESSO!")
 
 if __name__ == '__main__':

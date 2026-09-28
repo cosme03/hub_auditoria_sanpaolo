@@ -9138,31 +9138,34 @@ function renderProdutividadeEquipe() {
     const lojasAuditaveis = lojasDoAuditor.filter(p => getStatusLojaPlanejamento(p, monthVal) !== 'SUSPENSA');
     const planejadas = lojasAuditaveis.length;
 
-    // Lojas concluídas pelo auditor no mês
-    const concluidasPlan = lojasDoAuditor.filter(p => getStatusLojaPlanejamento(p, monthVal) === 'CONCLUIDA').length;
-    const concluidasMap = eventosMes.filter(m => (m.auditor || '').trim().toLowerCase() === nomeNorm && (m.realizada === 'SIM' || m.realizada === 'Sim')).length;
-    const realizadas = Math.max(concluidasPlan, concluidasMap);
+    // Lojas concluídas da carteira do auditor no mês (paridade 1:1 com Planejamento)
+    const concluidasCarteira = lojasAuditaveis.filter(p => getStatusLojaPlanejamento(p, monthVal) === 'CONCLUIDA').length;
+    
+    // Total de auditorias concluídas com sucesso pelo auditor no mês (incluindo lojas de apoio/fora da carteira)
+    const totalExecutadas = eventosMes.filter(m => (m.auditor || '').trim().toLowerCase() === nomeNorm && (m.realizada === 'SIM' || m.realizada === 'Sim')).length;
 
     const tentativas = eventosMes.filter(m => (m.auditor || '').trim().toLowerCase() === nomeNorm && (m.realizada === 'NÃO' || m.realizada === 'NAO')).length;
 
     // Se o auditor não tem lojas planejadas nem auditorias ou tentativas no mês, não deve poluir a exibição mensal
-    if (planejadas === 0 && realizadas === 0 && tentativas === 0) {
+    if (planejadas === 0 && concluidasCarteira === 0 && totalExecutadas === 0 && tentativas === 0) {
       return;
     }
 
+    // O percentual de conclusão da carteira
     let pct = 0;
     if (planejadas > 0) {
-      pct = Math.min(100, Math.round((realizadas / planejadas) * 100));
-    } else if (realizadas > 0) {
+      pct = Math.min(100, Math.round((concluidasCarteira / planejadas) * 100));
+    } else if (totalExecutadas > 0) {
       pct = 100;
     }
 
-    porAuditor[nome] = { planejadas, realizadas, tentativas, pct };
+    porAuditor[nome] = { planejadas, concluidasCarteira, totalExecutadas, tentativas, pct };
   });
 
-  // Ordenação: mais realizadas primeiro, depois maior percentual, depois alfabético
+  // Ordenação: mais concluídas da carteira primeiro, depois total executadas, depois maior percentual, depois alfabético
   const nomes = Object.keys(porAuditor).sort((a, b) => {
-    return (porAuditor[b].realizadas - porAuditor[a].realizadas)
+    return (porAuditor[b].concluidasCarteira - porAuditor[a].concluidasCarteira)
+        || (porAuditor[b].totalExecutadas - porAuditor[a].totalExecutadas)
         || (porAuditor[b].pct - porAuditor[a].pct)
         || a.localeCompare(b, 'pt-BR');
   });
@@ -9174,10 +9177,16 @@ function renderProdutividadeEquipe() {
 
   container.innerHTML = nomes.map(nome => {
     const d = porAuditor[nome];
-    const plural = d.realizadas === 1 ? 'auditoria realizada' : 'auditorias realizadas';
+    const plural = d.concluidasCarteira === 1 ? 'loja da carteira concluída' : 'lojas da carteira concluídas';
     const subDesc = d.planejadas > 0
-      ? `${d.realizadas} de ${d.planejadas} ${plural}`
-      : `${d.realizadas} ${plural}`;
+      ? `${d.concluidasCarteira} de ${d.planejadas} ${plural}`
+      : `${d.totalExecutadas} auditorias realizadas`;
+    
+    // Se o auditor fez auditorias de apoio fora da sua carteira, destaca de forma transparente
+    const apoioInfo = (d.totalExecutadas > d.concluidasCarteira)
+      ? ` · ${d.totalExecutadas} auditorias realizadas no total`
+      : '';
+    
     const semSucesso = d.tentativas > 0
       ? ` · ${d.tentativas} ${d.tentativas === 1 ? 'tentativa sem sucesso' : 'tentativas sem sucesso'}`
       : '';
@@ -9189,7 +9198,7 @@ function renderProdutividadeEquipe() {
           <span style="color:var(--sp-pistache); font-weight:800;">${d.pct}%</span>
         </div>
         <div style="font-size:0.75rem; color:var(--text-muted);">
-          ${subDesc}${semSucesso}
+          ${subDesc}${apoioInfo}${semSucesso}
         </div>
         <div class="produtividade-bar-bg">
           <div class="produtividade-bar-fill" style="width: ${d.pct}%;"></div>

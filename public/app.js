@@ -6911,6 +6911,9 @@ function setupRealtimeCloudSync() {
         });
         state.planejamento = cloudPlan;
         salvarPlanejamento();
+        populateDropdowns();
+        popularSelectsConfigModal();
+        renderConfigLojasLista();
         if (state.currentTab === 'planejamento') renderPlanejamentoTable();
         if (state.currentTab === 'dashboard') renderDashboardCharts();
       }

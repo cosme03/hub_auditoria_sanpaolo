@@ -7254,6 +7254,9 @@ function renderConfigLojasLista() {
           </div>
         </div>
         <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+          <button type="button" class="icon-btn" style="width:auto; padding:4px 10px; font-size:0.75rem; color:var(--sp-cafe); gap:4px;" onclick="editarNomeLojaModal('${l.id}')">
+            <i class="ph ph-pencil-simple"></i> Editar
+          </button>
           <button type="button" class="icon-btn" style="width:auto; padding:4px 10px; font-size:0.75rem; color:${btnCondicaoCor}; gap:4px;" onclick="gerenciarCondicaoLojaModal('${l.id}', '${mesAtivo}')">
             <i class="ph ph-sliders"></i> ${btnCondicaoTexto}
           </button>
@@ -7265,7 +7268,76 @@ function renderConfigLojasLista() {
     `;
   }).join('');
 }
+async function editarNomeLojaModal(lojaId) {
+  const item = (state.planejamento || []).find(p => p.id === lojaId);
+  if (!item) return;
 
+  const nomeAntigo = item.lojaNome || '';
+  const novoNomePrompt = prompt(
+    `Editar nome da loja:\n(Padrão recomendado: ${item.regional || 'SPXX'} - NOME DA LOJA)`,
+    nomeAntigo
+  );
+  if (novoNomePrompt === null) return;
+
+  const novoNome = novoNomePrompt.trim();
+  if (!novoNome) {
+    showToast('O nome da loja não pode ficar vazio.', 'error');
+    return;
+  }
+
+  if (novoNome === nomeAntigo) return;
+
+  if ((state.planejamento || []).some(p => p.id !== lojaId && p.lojaNome && p.lojaNome.trim().toLowerCase() === novoNome.toLowerCase())) {
+    showToast('Já existe outra loja cadastrada com este nome.', 'error');
+    return;
+  }
+
+  const novoNomeBi = (!item.nomeBi || item.nomeBi === nomeAntigo) ? novoNome : item.nomeBi;
+
+  if (typeof db !== 'undefined' && db) {
+    try {
+      const batch = db.batch();
+      batch.set(
+        db.collection('auditoria_planejamento').doc(lojaId),
+        { lojaNome: novoNome, nomeBi: novoNomeBi },
+        { merge: true }
+      );
+
+      (state.mapeamento || [])
+        .filter(m => m.lojaNome === nomeAntigo && m.id)
+        .forEach(m => {
+          batch.update(db.collection('auditoria_mapeamento').doc(String(m.id)), { lojaNome: novoNome });
+        });
+
+      await batch.commit();
+    } catch (e) {
+      console.error('Erro ao renomear loja no Firestore:', e);
+      showToast('Não foi possível salvar o novo nome na nuvem: ' + (e.code || e.message), 'error');
+      return;
+    }
+  }
+
+  item.lojaNome = novoNome;
+  item.nomeBi = novoNomeBi;
+  salvarPlanejamento();
+
+  let mapeamentoAlterado = false;
+  (state.mapeamento || []).forEach(m => {
+    if (m.lojaNome === nomeAntigo) {
+      m.lojaNome = novoNome;
+      mapeamentoAlterado = true;
+    }
+  });
+  if (mapeamentoAlterado) salvarMapeamento();
+
+  renderConfigLojasLista();
+  populateDropdowns();
+  if (state.currentTab === 'planejamento') renderPlanejamentoTable();
+  if (state.currentTab === 'mapeamento') renderMapeamentoTable();
+  if (state.currentTab === 'dashboard') renderDashboardCharts();
+
+  showToast(`Loja renomeada para "${novoNome}" com sucesso!`, 'success');
+}
 async function gerenciarCondicaoLojaModal(lojaId, mesAtivo) {
   const item = (state.planejamento || []).find(p => p.id === lojaId);
   if (!item) return;

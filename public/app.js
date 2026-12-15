@@ -7110,13 +7110,41 @@ function popularSelectsUsuarios() {
   });
 }
 
+function getListaRegionaisUnificada() {
+  const set = new Set(REGIONAIS_OFICIAIS);
+  if (Array.isArray(state.planejamento)) {
+    state.planejamento.forEach(p => {
+      const reg = (p.regional || '').trim().toUpperCase();
+      if (reg) set.add(reg);
+    });
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+function sugerirRegionalPorUF(ufValor) {
+  const regInput = document.getElementById('nova-loja-regional');
+  if (!regInput || regInput.dataset.manual === '1') return;
+
+  const ufLimpa = (ufValor || '').trim().toUpperCase();
+  if (ufLimpa.length >= 2) {
+    const matchExistente = getListaRegionaisUnificada().find(
+      r => r.replace(/\s+/g, '') === 'SP' + ufLimpa
+    );
+    regInput.value = matchExistente || ('SP' + ufLimpa);
+  } else {
+    regInput.value = '';
+  }
+}
+
 function populateDropdowns() {
+  const regionaisDisponiveis = getListaRegionaisUnificada();
+
   ['plan-filter-regional', 'dash-filter-regional'].forEach(id => {
     const el = document.getElementById(id);
     if (!el) return;
     const curVal = el.value;
     el.innerHTML = '<option value="">Todas as Regionais (KA)</option>';
-    REGIONAIS_OFICIAIS.forEach(r => el.add(new Option(r, r)));
+    regionaisDisponiveis.forEach(r => el.add(new Option(r, r)));
     if (curVal) el.value = curVal;
   });
 
@@ -7160,16 +7188,19 @@ function populateDropdowns() {
 }
 
 function popularSelectsConfigModal() {
-  const regSel = document.getElementById('nova-loja-regional');
-  if (regSel) {
-    regSel.innerHTML = '<option value="">Regional...</option>';
-    REGIONAIS_OFICIAIS.forEach(r => regSel.add(new Option(r, r)));
+  const regDatalist = document.getElementById('lista-regionais-sugestoes');
+  if (regDatalist) {
+    regDatalist.innerHTML = getListaRegionaisUnificada()
+      .map(r => `<option value="${r}"></option>`)
+      .join('');
   }
 
   const audSel = document.getElementById('nova-loja-auditor');
   if (audSel) {
+    const curVal = audSel.value;
     audSel.innerHTML = '<option value="">Auditor Padrão...</option>';
     getListaAuditoresUnificada().forEach(a => audSel.add(new Option(a, a)));
+    if (curVal) audSel.value = curVal;
   }
 }
 
@@ -7279,25 +7310,39 @@ async function gerenciarCondicaoLojaModal(lojaId, mesAtivo) {
 }
 
 async function adicionarNovaLoja() {
-  const nome = (document.getElementById('nova-loja-nome')?.value || '').trim();
-  const regional = document.getElementById('nova-loja-regional')?.value;
-  const uf = (document.getElementById('nova-loja-uf')?.value || '').trim().toUpperCase();
-  const auditor = document.getElementById('nova-loja-auditor')?.value || '';
+  const nomeInput = document.getElementById('nova-loja-nome');
+  const regInput = document.getElementById('nova-loja-regional');
+  const ufInput = document.getElementById('nova-loja-uf');
+  const audInput = document.getElementById('nova-loja-auditor');
 
-  if (!nome || !regional || !uf) {
-    showToast('Informe o nome da loja, a regional e a UF.', 'error');
+  const nome = (nomeInput?.value || '').trim();
+  const uf = (ufInput?.value || '').trim().toUpperCase();
+  let regional = (regInput?.value || '').trim().toUpperCase();
+  const auditor = audInput?.value || '';
+
+  if (!nome || !uf) {
+    showToast('Informe o nome da loja e a UF.', 'error');
     return;
   }
 
-  if ((state.planejamento || []).some(p => p.lojaNome && p.lojaNome.toLowerCase() === nome.toLowerCase())) {
+  if (!regional) {
+    regional = 'SP' + uf;
+  }
+
+  if ((state.planejamento || []).some(p => p.lojaNome && p.lojaNome.trim().toLowerCase() === nome.toLowerCase())) {
     showToast('Já existe uma loja cadastrada com este nome.', 'error');
     return;
   }
 
+  const maxLojaId = (state.planejamento || []).reduce((max, p) => {
+    const n = parseInt(p.lojaId, 10);
+    return Number.isFinite(n) && n > max ? n : max;
+  }, 0);
+
   const novoId = 'PLAN_CUSTOM_' + Date.now();
   const novaLoja = {
     id: novoId,
-    lojaId: String((state.planejamento || []).length + 1),
+    lojaId: String(maxLojaId + 1),
     lojaNome: nome,
     nomeBi: nome,
     regional: regional,
@@ -7309,19 +7354,28 @@ async function adicionarNovaLoja() {
     excecoesMes: {}
   };
 
-  state.planejamento.push(novaLoja);
-  salvarPlanejamento();
-
   if (typeof db !== 'undefined' && db) {
     try {
       await db.collection('auditoria_planejamento').doc(novoId).set(novaLoja);
     } catch (e) {
-      console.log('Nota Firestore sync nova loja:', e.message);
+      console.error('Erro ao gravar nova loja no Firestore:', e);
+      showToast('Não foi possível salvar a loja na nuvem: ' + (e.code || e.message), 'error');
+      return;
     }
   }
 
-  if (document.getElementById('nova-loja-nome')) document.getElementById('nova-loja-nome').value = '';
-  if (document.getElementById('nova-loja-uf')) document.getElementById('nova-loja-uf').value = '';
+  if (!state.planejamento.some(p => p.id === novoId)) {
+    state.planejamento.push(novaLoja);
+  }
+  salvarPlanejamento();
+
+  if (nomeInput) nomeInput.value = '';
+  if (regInput) {
+    regInput.value = '';
+    delete regInput.dataset.manual;
+  }
+  if (ufInput) ufInput.value = '';
+  if (audInput) audInput.value = '';
 
   popularSelectsConfigModal();
   renderConfigLojasLista();
@@ -7329,7 +7383,7 @@ async function adicionarNovaLoja() {
   if (state.currentTab === 'planejamento') renderPlanejamentoTable();
   if (state.currentTab === 'dashboard') renderDashboardCharts();
 
-  showToast(`Loja "${nome}" cadastrada com sucesso!`, 'success');
+  showToast(`Loja "${nome}" cadastrada na regional ${regional} com sucesso!`, 'success');
 }
 
 async function toggleStatusAtivoLoja(lojaId) {
@@ -9433,7 +9487,7 @@ function renderChartRegionalDinamico(filtrados) {
   if (state.charts && state.charts.regional) state.charts.regional.destroy();
 
   const monthVal = document.getElementById('dash-filter-month')?.value || new Date().toISOString().slice(0, 7);
-  const regionais = ['SPAL', 'SPAM', 'SPBA', 'SPCE', 'SPCE 2', 'SPCE 3', 'SPMA', 'SPMT', 'SPPA', 'SPPB', 'SPPE', 'SPPI', 'SPRN', 'SPSE', 'SPSP'];
+  const regionais = getListaRegionaisUnificada();
   const counts = regionais.map(r => filtrados.filter(p => p.regional === r && getStatusLojaPlanejamento(p, monthVal) === 'CONCLUIDA').length);
 
   if (!state.charts) state.charts = {};

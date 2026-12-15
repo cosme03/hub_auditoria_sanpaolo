@@ -770,11 +770,12 @@
           <i class="ph ph-plus-circle"></i> Cadastrar Nova Loja
         </p>
         <div style="display:grid; grid-template-columns:2fr 1.2fr 0.8fr 1.5fr; gap:10px; margin-bottom:10px;">
-          <input type="text" id="nova-loja-nome" class="form-ctrl" placeholder="Nome da Loja (ex: SPCE - IGUATEMI)" />
-          <select id="nova-loja-regional" class="form-ctrl"></select>
-          <input type="text" id="nova-loja-uf" class="form-ctrl" placeholder="UF" maxlength="2" style="text-transform:uppercase;" />
+          <input type="text" id="nova-loja-nome" class="form-ctrl" placeholder="Nome da Loja (ex: SPMS - BOSQUE DOS IPES)" />
+          <input type="text" id="nova-loja-regional" class="form-ctrl" list="lista-regionais-sugestoes" placeholder="Regional (selecione ou digite)" style="text-transform:uppercase;" autocomplete="off" oninput="this.dataset.manual = this.value.trim() ? '1' : ''" />
+          <input type="text" id="nova-loja-uf" class="form-ctrl" placeholder="UF" maxlength="3" style="text-transform:uppercase;" oninput="sugerirRegionalPorUF(this.value)" />
           <select id="nova-loja-auditor" class="form-ctrl"></select>
         </div>
+        <datalist id="lista-regionais-sugestoes"></datalist>
         <div style="text-align:right;">
           <button type="button" class="btn-red-submit" style="width:auto; padding:8px 18px; font-size:0.82rem;" onclick="adicionarNovaLoja()">
             <i class="ph ph-plus"></i> Cadastrar Loja
